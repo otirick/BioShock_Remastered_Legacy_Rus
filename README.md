@@ -6,20 +6,6 @@
 
 ---
 
-## Возможности установщика
-
-- Автоматический поиск папки игры в Steam (реестр + `libraryfolders.vdf`) и выбор папки вручную («Обзор...»).
-- Выбор компонентов галочками:
-  - **Перевод текста и интерфейса** (ZoG Forum Team v1.35 + автоочистка `.swf.gsc`).
-  - **Русская озвучка и видеоролики** (1С / Siberian Studio + корректный патчинг `Maps\*_int.bsm` и `BinkMovies\*.bik`).
-  - **Резервная копия** для полного отката одной кнопкой **«Удалить (откат)»** прямо из этого же окна.
-- Поддержка CLI-режима для автоматизации:
-  ```powershell
-  bs1_rus_installer.exe --install "D:\SteamLibrary\steamapps\common\BioShock Remastered"
-  bs1_rus_installer.exe --uninstall "D:\SteamLibrary\steamapps\common\BioShock Remastered"
-  ```
-
----
 
 ## Какие вылеты *Legacy Edition* исправлены
 
