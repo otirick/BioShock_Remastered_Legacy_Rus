@@ -37,37 +37,8 @@
 
 ---
 
-## Сборка из исходников
-
-### Требования
-- [Rust](https://rustup.rs/) (`cargo`, `rustc`) — внешних крейтов нет, собирается полностью офлайн.
-
-### Команда сборки
-```powershell
-cargo build --release
-```
-Готовый бинарник появится в `target\release\bs1_rus_installer.exe` (~450 КБ).
-
-### Структура релиза (папка для распространения)
-```text
-BioShock_Remastered_Legacy_Rus/
-├── bs1_rus_installer.exe   # сам установщик (~450 КБ)
-├── README.txt
-└── data/
-    ├── text/
-    │   └── ContentBaked/pc/
-    │       ├── Localizedint.lbf
-    │       └── FlashMovies/*.swf (14 файлов)
-    └── voice/
-        ├── voices.pak      # 1 323 дедуплицированных русских MP3 (~30.6 МБ)
-        ├── bink_audio.pak  # русские дорожки track 0 для 17 роликов (~10.6 МБ)
-        └── ContentBaked/pc/Sounds_Windows/streams_*_audio.fsb (10 файлов)
-```
-
----
 
 ## Авторы и благодарности
 
 - **Перевод текста и интерфейса (версия 1.35):** ZoG Forum Team ([zoneofgames.ru](https://www.zoneofgames.ru/)) — **LinkOFF, makc_ar, StiGMaT, alexxx744** (на базе официальной локализации 1С).
 - **Русская озвучка и адаптация видеороликов:** официальная озвучка **1С** (2007), техническая адаптация под BioShock Remastered — **Siberian GRemlin** (`Siberian-Studio.RU`).
-- **Адаптация под BioShock: Legacy Edition (декабрь 2026) и нативный Rust-установщик:** исходный код данного репозитория.
