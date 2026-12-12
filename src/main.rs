@@ -662,6 +662,10 @@ fn main() {
         InitCommonControlsEx(&icc);
 
         let hinst = GetModuleHandleW(null());
+        let app_icon = {
+            let ic = LoadIconW(hinst, 1 as *const u16);
+            if ic != 0 { ic } else { LoadIconW(0, IDI_APPLICATION as *const u16) }
+        };
         let cls_name = to_wide("BS1RusInstallerWnd");
         let wc = WNDCLASSEXW {
             cbSize: std::mem::size_of::<WNDCLASSEXW>() as u32,
@@ -670,12 +674,12 @@ fn main() {
             cbClsExtra: 0,
             cbWndExtra: 0,
             hInstance: hinst,
-            hIcon: LoadIconW(0, IDI_APPLICATION as *const u16),
+            hIcon: app_icon,
             hCursor: LoadCursorW(0, IDC_ARROW as *const u16),
             hbrBackground: COLOR_BTNFACE + 1,
             lpszMenuName: null(),
             lpszClassName: cls_name.as_ptr(),
-            hIconSm: 0,
+            hIconSm: app_icon,
         };
         RegisterClassExW(&wc);
 

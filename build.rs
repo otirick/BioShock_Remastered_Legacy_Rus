@@ -5,10 +5,12 @@ use std::process::Command;
 
 fn main() {
     println!("cargo:rerun-if-changed=app.manifest");
+    println!("cargo:rerun-if-changed=app.ico");
     println!("cargo:rerun-if-changed=app.rc");
 
     let out_dir = PathBuf::from(env::var("OUT_DIR").unwrap());
     let manifest = PathBuf::from("app.manifest");
+    let icon = PathBuf::from("app.ico");
     let rc_path = out_dir.join("app.rc");
     let res_path = out_dir.join("app.res");
 
@@ -18,7 +20,15 @@ fn main() {
         .trim_start_matches(r"\\?\")
         .replace('\\', "\\\\");
 
-    let rc_content = format!("1 24 \"{}\"\n", manifest_str);
+    let mut rc_content = format!("1 24 \"{}\"\n", manifest_str);
+    if icon.exists() {
+        let icon_abs = fs::canonicalize(&icon).unwrap_or(icon);
+        let icon_str = icon_abs
+            .to_string_lossy()
+            .trim_start_matches(r"\\?\")
+            .replace('\\', "\\\\");
+        rc_content.push_str(&format!("1 ICON \"{}\"\n", icon_str));
+    }
     fs::write(&rc_path, rc_content).unwrap();
 
     // Compile resource with windres (x86_64-pc-windows-gnu) so Common Controls v6 Visual Styles work
