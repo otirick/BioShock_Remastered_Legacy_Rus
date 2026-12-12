@@ -1,66 +1,68 @@
-# BioShock Remastered / Legacy Edition — Russian Localization Patcher & Unified Installer
+# BioShock Remastered / Legacy Edition — Russian Localization Installer
 
-Исходный код единого установщика русификатора (текст, интерфейс и озвучка) и нативного патчера карт/видеороликов на Rust для **BioShock Remastered** и обновлённой версии **BioShock: Legacy Edition** (декабрь 2026).
+Лёгкий нативный GUI-установщик русификатора (~450 КБ, написан на чистом Rust + Win32 API без внешних зависимостей) для **BioShock Remastered** и обновлённой версии **BioShock: Legacy Edition** (декабрь 2026).
 
-> **Важно:** в репозитории хранится только исходный код патчера и скриптов сборки. Сами файлы перевода и озвучки не коммитятся в Git — готовый установщик выкладывается в раздел **Releases**.
+Установщик `bs1_rus_installer.exe` работает с внешней папкой ресурсов `data/` рядом с собой — ровно так, чтобы сам исполняемый файл весил менее 0.5 МБ, быстро пересобирался из открытых исходников и не требовал Inno Setup.
+
+> **Важно:** в Git хранится только открытый исходный код установщика и скрипта упаковки. Готовый архив (`bs1_rus_installer.exe` + `data/`) распространяется через раздел **Releases**.
 
 ---
 
-## Какие проблемы *Legacy Edition* исправлены
+## Возможности установщика
 
-После выхода обновления *BioShock: Legacy Edition* (декабрь 2026) старые установщики русификаторов текста (ZoG v1.35) и озвучки (Siberian Studio, 2016) начали вызывать вылеты при загрузке сохранений и карт:
+- Автоматический поиск папки игры в Steam (реестр + `libraryfolders.vdf`) и выбор папки вручную («Обзор...»).
+- Выбор компонентов галочками:
+  - **Перевод текста и интерфейса** (ZoG Forum Team v1.35 + автоочистка `.swf.gsc`).
+  - **Русская озвучка и видеоролики** (1С / Siberian Studio + корректный патчинг `Maps\*_int.bsm` и `BinkMovies\*.bik`).
+  - **Резервная копия** для полного отката одной кнопкой **«Удалить (откат)»** прямо из этого же окна.
+- Поддержка CLI-режима для автоматизации:
+  ```powershell
+  bs1_rus_installer.exe --install "D:\SteamLibrary\steamapps\common\BioShock Remastered"
+  bs1_rus_installer.exe --uninstall "D:\SteamLibrary\steamapps\common\BioShock Remastered"
+  ```
 
-1. **Вылет `0xc0000005` по смещению `BioshockHD.exe+0x0081049d` (интерфейс `.swf.gsc`)**
-   - Старый установщик текста заменял 14 файлов `.swf` в `ContentBaked\pc\FlashMovies\`, но удалял предкомпилированный Scaleform-кэш `.swf.gsc` только для `fonts.swf`.
-   - Для остальных 13 `.swf` (включая `HUDPC.swf`, `maps.swf`, `pausePC.swf` и др.) оставались несовместимые `.swf.gsc` от нового билда игры, из-за чего `gameswf` рассинхронизировался и падал.
-   - **Решение:** установщик автоматически сохраняет в резервную копию и удаляет все 14 конфликтующих `.swf.gsc` (и возвращает их обратно при удалении).
+---
 
-2. **Вылет `0xc0000005` по смещению `BioshockHD.exe+0x0043a4a8` (озвучка `Maps\*_int.bsm`)**
-   - Старый патчер `MAC.EXE` (2016) жёстко предполагал длину заголовка каждого объекта `USound` в `Maps\*_int.bsm` равной **28 байтам**.
-   - В *Legacy Edition* у **1 719** звуковых объектов в 20 картах заголовок стал короче на 10 байт (**18 байт**). `MAC.EXE` писал смещения со сдвигом +10 байт и обнулял размер аудиоданных, вызывая разыменование `NULL` в `FWaveModInfo::ReadWaveInfo`.
-   - **Решение:** написан новый нативный патчер [`bioshock_rus_patcher`](patcher/src/main.rs) на Rust (без внешних зависимостей), который динамически определяет реальную длину заголовка каждого `USound`, безопасно пересобирает все 20 `*_int.bsm` из дедуплицированного архива `voices.pak` (1 323 уникальные реплики -> 7 806 замен) и выполняет полную бинарную проверку перед атомарной записью на диск.
+## Какие вылеты *Legacy Edition* исправлены
+
+1. **Вылет `0xc0000005` (`BioshockHD.exe+0x0081049d`) при загрузке сохранений и открытии интерфейса**
+   - При замене 14 локализованных `.swf` установщик автоматически сохраняет в бэкап и удаляет все 14 несовместимых предкомпилированных кэшей `.swf.gsc` (включая `HUDPC.swf.gsc`, `maps.swf.gsc`, `pausePC.swf.gsc`, `fonts.swf.gsc` и др.).
+
+2. **Вылет `0xc0000005` (`BioshockHD.exe+0x0043a4a8`) при загрузке карт/сохранений с русской озвучкой**
+   - Старый патчер `MAC.EXE` (2016) жёстко предполагал 28-байтный заголовок `USound` в `Maps\*_int.bsm`, но в *Legacy Edition* у **1 719** звуков заголовок стал **18-байтным**, из-за чего `MAC.EXE` портил пакеты.
+   - Встроенный Rust-патчер динамически находит реальную границу заголовка каждого `USound`, подставляет реплики из дедуплицированного `voices.pak` (1 323 уникальные реплики -> 7 806 замен) и полностью валидирует каждый пересобранный `.bsm` до записи на диск.
 
 3. **Компактный патчинг видеороликов `BinkMovies\*.bik`**
-   - Вместо хранения 660 МБ перекодированных видеофайлов `bioshock_rus_patcher` заменяет только русскую звуковую дорожку (`track 0`) в 17 роликах форматов Bink 1 (`BIKi`) и Bink 2 (`KB2j`) из `bink_audio.pak` (~10.6 МБ), оставляя оригинальный видеопоток нетронутым.
-
----
-
-## Структура репозитория
-
-- [`patcher/`](patcher/) — исходный код нативного патчера `bioshock_rus_patcher` (Rust, только `std`, без внешних крейтов):
-  - `bioshock_rus_patcher patch-bsm <maps_dir> <voices.pak> [backup_dir]`
-  - `bioshock_rus_patcher patch-bink <bink_dir> <bink_audio.pak> [backup_dir]`
-- [`setup.iss`](setup.iss) — скрипт единого установщика **Inno Setup 6** (автопоиск Steam, выбор компонентов «Текст» / «Озвучка», резервное копирование и полный откат при удалении)
-- [`Readme_rus.txt`](Readme_rus.txt) — информационный экран установщика и readme для пользователей
-- [`build_assets.py`](build_assets.py) — вспомогательный скрипт для формирования `assets/`, `voices.pak` и `bink_audio.pak` из установленных ресурсов локализации
+   - Заменяется только русская звуковая дорожка (`track 0`) в 17 роликах Bink 1 (`BIKi`) и Bink 2 (`KB2j`) из `bink_audio.pak` (~10.6 МБ вместо 660 МБ видео), видеопоток остаётся оригинальным.
 
 ---
 
 ## Сборка из исходников
 
 ### Требования
-- [Rust](https://rustup.rs/) (`cargo`, `rustc`)
-- [Inno Setup 6](https://jrsoftware.org/isinfo.php) (`ISCC.exe`)
-- Python 3.10+ (только для упаковки `assets/` через `build_assets.py`)
+- [Rust](https://rustup.rs/) (`cargo`, `rustc`) — внешних крейтов нет, собирается полностью офлайн.
 
-### Шаги сборки
-1. Собрать нативный патчер на Rust:
-   ```powershell
-   cd patcher
-   cargo build --release
-   ```
-   Итоговый бинарник появится в `patcher\target\release\bioshock_rus_patcher.exe`.
+### Команда сборки
+```powershell
+cargo build --release
+```
+Готовый бинарник появится в `target\release\bs1_rus_installer.exe` (~450 КБ).
 
-2. Подготовить папку `assets/` (из локализованной копии игры и бэкапа чистых английских `*_int.bsm`):
-   ```powershell
-   python build_assets.py --game-dir "<путь к локализованной игре>" --vanilla-maps-dir "<папка с чистыми *_int.bsm>"
-   ```
-
-3. Скомпилировать установщик через Inno Setup 6:
-   ```powershell
-   ISCC.exe setup.iss
-   ```
-   Готовый файл будет создан в `dist\BioShock_Remastered_Legacy_Rus_Full.exe`.
+### Структура релиза (папка для распространения)
+```text
+BioShock_Remastered_Legacy_Rus/
+├── bs1_rus_installer.exe   # сам установщик (~450 КБ)
+├── README.txt
+└── data/
+    ├── text/
+    │   └── ContentBaked/pc/
+    │       ├── Localizedint.lbf
+    │       └── FlashMovies/*.swf (14 файлов)
+    └── voice/
+        ├── voices.pak      # 1 323 дедуплицированных русских MP3 (~30.6 МБ)
+        ├── bink_audio.pak  # русские дорожки track 0 для 17 роликов (~10.6 МБ)
+        └── ContentBaked/pc/Sounds_Windows/streams_*_audio.fsb (10 файлов)
+```
 
 ---
 
@@ -68,4 +70,4 @@
 
 - **Перевод текста и интерфейса (версия 1.35):** ZoG Forum Team ([zoneofgames.ru](https://www.zoneofgames.ru/)) — **LinkOFF, makc_ar, StiGMaT, alexxx744** (на базе официальной локализации 1С).
 - **Русская озвучка и адаптация видеороликов:** официальная озвучка **1С** (2007), техническая адаптация под BioShock Remastered — **Siberian GRemlin** (`Siberian-Studio.RU`).
-- **Адаптация под BioShock: Legacy Edition (декабрь 2026) и объединение в единый установщик:** нативный Rust-патчер `*_int.bsm` / `*.bik` и скрипт Inno Setup 6 из этого репозитория.
+- **Адаптация под BioShock: Legacy Edition (декабрь 2026) и нативный Rust-установщик:** исходный код данного репозитория.

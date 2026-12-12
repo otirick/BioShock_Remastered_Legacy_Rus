@@ -1,5 +1,6 @@
 # Localized binary assets (do not commit copyrighted game/localization files)
 assets/
+data/
 dist/
 *.exe
 *.pak
@@ -11,6 +12,7 @@ dist/
 *.lbf
 
 # Rust build artifacts
+target/
 patcher/target/
 
 # Python / OS / Logs

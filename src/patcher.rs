@@ -1,8 +1,47 @@
 use std::collections::HashMap;
-use std::env;
 use std::fs;
-use std::io::{self, Write};
+use std::io::Write;
 use std::path::{Path, PathBuf};
+
+pub const BACKUP_REL: &str = r"Install_Rus_Legacy\Backup";
+
+pub const TEXT_SWFS: &[&str] = &[
+    "ControlsContainer.swf",
+    "craftingStation.swf",
+    "craftingStationPC.swf",
+    "fonts.swf",
+    "hacking.swf",
+    "hackingPC.swf",
+    "HUDPC.swf",
+    "maps.swf",
+    "pausePC.swf",
+    "PlasmidEquipStation.swf",
+    "PlasmiNow.swf",
+    "PlasmiNowPC.swf",
+    "Warning.swf",
+    "WarningPC.swf",
+];
+
+pub const FSB_NAMES: &[&str] = &[
+    "streams_0_audio.fsb",
+    "streams_1_audio.fsb",
+    "streams_2_audio.fsb",
+    "streams_3_audio.fsb",
+    "streams_4_audio.fsb",
+    "streams_5_audio.fsb",
+    "streams_6_audio.fsb",
+    "streams_7_audio.fsb",
+    "streams_99_audio.fsb",
+    "streams_aivo_audio.fsb",
+];
+
+pub struct InstallOptions {
+    pub game_dir: PathBuf,
+    pub data_dir: PathBuf,
+    pub install_text: bool,
+    pub install_voice: bool,
+    pub create_backup: bool,
+}
 
 fn read_u16_le(b: &[u8], off: usize) -> Result<u16, String> {
     if off + 2 > b.len() {
@@ -15,7 +54,12 @@ fn read_u32_le(b: &[u8], off: usize) -> Result<u32, String> {
     if off + 4 > b.len() {
         return Err(format!("EOF reading u32 at 0x{:x}", off));
     }
-    Ok(u32::from_le_bytes([b[off], b[off + 1], b[off + 2], b[off + 3]]))
+    Ok(u32::from_le_bytes([
+        b[off],
+        b[off + 1],
+        b[off + 2],
+        b[off + 3],
+    ]))
 }
 
 fn read_i32_le(b: &[u8], off: usize) -> Result<i32, String> {
@@ -27,8 +71,14 @@ fn read_u64_le(b: &[u8], off: usize) -> Result<u64, String> {
         return Err(format!("EOF reading u64 at 0x{:x}", off));
     }
     Ok(u64::from_le_bytes([
-        b[off], b[off + 1], b[off + 2], b[off + 3],
-        b[off + 4], b[off + 5], b[off + 6], b[off + 7],
+        b[off],
+        b[off + 1],
+        b[off + 2],
+        b[off + 3],
+        b[off + 4],
+        b[off + 5],
+        b[off + 6],
+        b[off + 7],
     ]))
 }
 
@@ -110,11 +160,11 @@ struct BsmPackage {
 
 fn parse_bsm(b: &[u8]) -> Result<BsmPackage, String> {
     if b.len() < 0x40 {
-        return Err("File too small to be a UE package".into());
+        return Err("Файл слишком мал для UE-пакета".into());
     }
     let tag = read_u32_le(b, 0)?;
     if tag != 0x9e2a83c1 {
-        return Err(format!("Invalid UE package tag: 0x{:08x}", tag));
+        return Err(format!("Неверная сигнатура UE-пакета: 0x{:08x}", tag));
     }
     let name_cnt = read_u32_le(b, 12)? as usize;
     let name_off = read_u32_le(b, 16)? as usize;
@@ -128,11 +178,11 @@ fn parse_bsm(b: &[u8]) -> Result<BsmPackage, String> {
         let (nlen, next_off) = read_ci(b, off)?;
         off = next_off;
         if nlen < 0 {
-            return Err(format!("Negative name length {}", nlen));
+            return Err(format!("Отрицательная длина имени {}", nlen));
         }
         let byte_len = (nlen as usize) * 2;
         if off + byte_len + 8 > b.len() {
-            return Err("Name table out of bounds".into());
+            return Err("Таблица имён выходит за пределы файла".into());
         }
         let mut units = Vec::with_capacity(nlen as usize);
         for j in 0..(nlen as usize) {
@@ -141,13 +191,12 @@ fn parse_bsm(b: &[u8]) -> Result<BsmPackage, String> {
         while units.last() == Some(&0) {
             units.pop();
         }
-        let s = String::from_utf16_lossy(&units);
+        names.push(String::from_utf16_lossy(&units));
         off += byte_len + 8;
-        names.push(s);
     }
     if off != imp_off {
         return Err(format!(
-            "Name table end 0x{:x} != imp_off 0x{:x}",
+            "Конец таблицы имён 0x{:x} != imp_off 0x{:x}",
             off, imp_off
         ));
     }
@@ -171,7 +220,7 @@ fn parse_bsm(b: &[u8]) -> Result<BsmPackage, String> {
         let unk2 = read_u32_le(b, o5)?;
         off = o5 + 4;
         if (name_idx as usize) >= names.len() {
-            return Err(format!("Export {} invalid name_idx {}", i, name_idx));
+            return Err(format!("Некорректный индекс имени {} в экспорте {}", name_idx, i));
         }
         exports.push(BsmExport {
             index: i,
@@ -189,7 +238,7 @@ fn parse_bsm(b: &[u8]) -> Result<BsmPackage, String> {
     }
     if off != b.len() {
         return Err(format!(
-            "Export table end 0x{:x} != file len 0x{:x}",
+            "Конец таблицы экспортов 0x{:x} != размеру файла 0x{:x}",
             off,
             b.len()
         ));
@@ -204,8 +253,6 @@ fn parse_bsm(b: &[u8]) -> Result<BsmPackage, String> {
     })
 }
 
-/// Dynamically locates the USound LazyArray header inside an export body,
-/// supporting 18-byte (Legacy Edition), 28-byte (2016 Remastered), or any other prefix length.
 fn locate_usound_split(bd: &[u8], ser_off: usize, ser_sz: usize) -> Option<(usize, u32, usize)> {
     let end_bytes = ((ser_off + ser_sz) as u32).to_le_bytes();
     let max_scan = bd.len().min(256);
@@ -239,9 +286,9 @@ fn locate_usound_split(bd: &[u8], ser_off: usize, ser_sz: usize) -> Option<(usiz
 }
 
 fn load_voices_pak(path: &Path) -> Result<HashMap<(String, String, u32), Vec<u8>>, String> {
-    let d = fs::read(path).map_err(|e| format!("Failed reading {}: {}", path.display(), e))?;
+    let d = fs::read(path).map_err(|e| format!("Ошибка чтения {}: {}", path.display(), e))?;
     if d.len() < 9 || &d[0..5] != b"BSVP\x01" {
-        return Err("Invalid voices.pak header".into());
+        return Err("Некорректный заголовок voices.pak".into());
     }
     let count = read_u32_le(&d, 5)? as usize;
     let mut off = 9;
@@ -265,11 +312,10 @@ fn load_voices_pak(path: &Path) -> Result<HashMap<(String, String, u32), Vec<u8>
         let mlen = read_u32_le(&d, off + 4)? as usize;
         off += 8;
         if off + mlen > d.len() {
-            return Err("Truncated voices.pak".into());
+            return Err("Повреждённый файл voices.pak".into());
         }
-        let mp3 = d[off..off + mlen].to_vec();
+        map.insert((pkg, snd, nnum), d[off..off + mlen].to_vec());
         off += mlen;
-        map.insert((pkg, snd, nnum), mp3);
     }
     Ok(map)
 }
@@ -279,29 +325,40 @@ fn atomic_write(path: &Path, data: &[u8]) -> Result<(), String> {
     tmp.push(".rus_tmp");
     let tmp_path = PathBuf::from(tmp);
     {
-        let mut f =
-            fs::File::create(&tmp_path).map_err(|e| format!("Create {}: {}", tmp_path.display(), e))?;
+        let mut f = fs::File::create(&tmp_path)
+            .map_err(|e| format!("Ошибка создания {}: {}", tmp_path.display(), e))?;
         f.write_all(data)
-            .map_err(|e| format!("Write {}: {}", tmp_path.display(), e))?;
+            .map_err(|e| format!("Ошибка записи {}: {}", tmp_path.display(), e))?;
         f.sync_all()
-            .map_err(|e| format!("Sync {}: {}", tmp_path.display(), e))?;
+            .map_err(|e| format!("Ошибка синхронизации {}: {}", tmp_path.display(), e))?;
     }
-    // On Windows fs::rename fails if target exists; remove or replace cleanly.
     if path.exists() {
         let mut old = path.as_os_str().to_os_string();
         old.push(".rus_old");
         let old_path = PathBuf::from(old);
         let _ = fs::remove_file(&old_path);
         fs::rename(path, &old_path)
-            .map_err(|e| format!("Backup rename {}: {}", path.display(), e))?;
+            .map_err(|e| format!("Ошибка переименования {}: {}", path.display(), e))?;
         if let Err(e) = fs::rename(&tmp_path, path) {
             let _ = fs::rename(&old_path, path);
-            return Err(format!("Replace rename {}: {}", path.display(), e));
+            return Err(format!("Ошибка замены {}: {}", path.display(), e));
         }
         let _ = fs::remove_file(&old_path);
     } else {
         fs::rename(&tmp_path, path)
-            .map_err(|e| format!("Rename {}: {}", path.display(), e))?;
+            .map_err(|e| format!("Ошибка переименования {}: {}", path.display(), e))?;
+    }
+    Ok(())
+}
+
+fn backup_file_if_missing(src: &Path, dst: &Path) -> Result<(), String> {
+    if src.exists() && !dst.exists() {
+        if let Some(parent) = dst.parent() {
+            fs::create_dir_all(parent)
+                .map_err(|e| format!("Ошибка создания папки {}: {}", parent.display(), e))?;
+        }
+        fs::copy(src, dst)
+            .map_err(|e| format!("Ошибка резервного копирования {}: {}", src.display(), e))?;
     }
     Ok(())
 }
@@ -311,10 +368,9 @@ fn patch_one_bsm(
     voices: &HashMap<(String, String, u32), Vec<u8>>,
     backup_dir: Option<&Path>,
 ) -> Result<(usize, usize), String> {
-    let orig = fs::read(bsm_path).map_err(|e| format!("Read {}: {}", bsm_path.display(), e))?;
+    let orig = fs::read(bsm_path).map_err(|e| format!("Чтение {}: {}", bsm_path.display(), e))?;
     let pkg = parse_bsm(&orig)?;
 
-    // Build 1-based export index -> lowercase name map for Package lookup
     let mut exp_names: HashMap<i32, String> = HashMap::with_capacity(pkg.exports.len());
     for e in &pkg.exports {
         exp_names.insert(
@@ -323,17 +379,14 @@ fn patch_one_bsm(
         );
     }
 
-    // Verify exports are contiguous starting at 0x40 up to name_off
     let mut cur_check = 0x40usize;
     for e in &pkg.exports {
         if e.ser_sz > 0 {
             if (e.ser_off as usize) != cur_check {
                 return Err(format!(
-                    "Non-contiguous export {} in {} (0x{:x} != 0x{:x})",
-                    e.index,
-                    bsm_path.display(),
-                    e.ser_off,
-                    cur_check
+                    "Повреждённый пакет {} (экспорт {}). Выполните проверку целостности файлов в Steam.",
+                    bsm_path.file_name().unwrap_or_default().to_string_lossy(),
+                    e.index
                 ));
             }
             cur_check += e.ser_sz as usize;
@@ -341,8 +394,8 @@ fn patch_one_bsm(
     }
     if cur_check != pkg.name_off {
         return Err(format!(
-            "Exports end 0x{:x} != name_off 0x{:x}",
-            cur_check, pkg.name_off
+            "Повреждённые смещения в {}. Выполните проверку целостности файлов в Steam.",
+            bsm_path.file_name().unwrap_or_default().to_string_lossy()
         ));
     }
 
@@ -368,10 +421,10 @@ fn patch_one_bsm(
             total_sounds += 1;
             let (vpos, z, mp3_off) = locate_usound_split(bd, old_off, old_sz).ok_or_else(|| {
                 format!(
-                    "Failed locating USound SavedPos for export {} ({}) in {}",
+                    "Файл {} повреждён (экспорт {} '{}'). Если ранее ставилась старая озвучка, выполните проверку целостности файлов в Steam.",
+                    bsm_path.file_name().unwrap_or_default().to_string_lossy(),
                     e.index,
-                    pkg.names[e.name_idx as usize],
-                    bsm_path.display()
+                    pkg.names[e.name_idx as usize]
                 )
             })?;
 
@@ -422,12 +475,10 @@ fn patch_one_bsm(
         out.extend_from_slice(&ne.unk2.to_le_bytes());
     }
 
-    // Update UE package header offsets
     out[16..20].copy_from_slice(&(new_name_off as u32).to_le_bytes());
     out[24..28].copy_from_slice(&(new_exp_off as u32).to_le_bytes());
     out[32..36].copy_from_slice(&(new_imp_off as u32).to_le_bytes());
 
-    // Full round-trip validation before writing a single byte to disk!
     let vpkg = parse_bsm(&out)?;
     for ve in &vpkg.exports {
         if ve.cls == -2 && ve.ser_sz > 0 {
@@ -435,9 +486,9 @@ fn patch_one_bsm(
             let vs = ve.ser_sz as usize;
             if locate_usound_split(&out[vo..vo + vs], vo, vs).is_none() {
                 return Err(format!(
-                    "Post-build validation failed on export {} in {}",
-                    ve.index,
-                    bsm_path.display()
+                    "Внутренняя ошибка проверки пакета {} (экспорт {})",
+                    bsm_path.display(),
+                    ve.index
                 ));
             }
         }
@@ -448,74 +499,33 @@ fn patch_one_bsm(
     }
 
     if let Some(bdir) = backup_dir {
-        fs::create_dir_all(bdir).map_err(|e| format!("Mkdir {}: {}", bdir.display(), e))?;
-        let dst = bdir.join(bsm_path.file_name().unwrap());
-        if !dst.exists() {
-            fs::copy(bsm_path, &dst).map_err(|e| format!("Backup {}: {}", dst.display(), e))?;
-        }
+        backup_file_if_missing(bsm_path, &bdir.join(bsm_path.file_name().unwrap()))?;
     }
 
     atomic_write(bsm_path, &out)?;
     Ok((replaced_count, total_sounds))
 }
 
-fn cmd_patch_bsm(maps_dir: &Path, pak_path: &Path, backup_dir: Option<&Path>) -> Result<(), String> {
-    println!("Loading voice pack {}...", pak_path.display());
-    let voices = load_voices_pak(pak_path)?;
-    println!("Loaded {} unique Russian voice entries.", voices.len());
-
-    let mut files: Vec<PathBuf> = fs::read_dir(maps_dir)
-        .map_err(|e| format!("ReadDir {}: {}", maps_dir.display(), e))?
-        .filter_map(|e| e.ok())
-        .map(|e| e.path())
-        .filter(|p| {
-            p.is_file()
-                && p.file_name()
-                    .and_then(|n| n.to_str())
-                    .map(|s| s.to_lowercase().ends_with("_int.bsm"))
-                    .unwrap_or(false)
-        })
-        .collect();
-    files.sort();
-
-    if files.is_empty() {
-        return Err(format!("No *_int.bsm files found in {}", maps_dir.display()));
-    }
-
-    let mut grand_replaced = 0usize;
-    let mut grand_sounds = 0usize;
-    for p in &files {
-        let (rep, tot) = patch_one_bsm(p, &voices, backup_dir)?;
-        grand_replaced += rep;
-        grand_sounds += tot;
-        println!(
-            "  OK {:32} ({:4}/{:4} voices patched)",
-            p.file_name().unwrap().to_string_lossy(),
-            rep,
-            tot
-        );
-    }
-    println!(
-        "Done patching {} maps: {}/{} voice lines replaced and verified.",
-        files.len(),
-        grand_replaced,
-        grand_sounds
-    );
-    Ok(())
-}
-
-fn cmd_patch_bink(bink_dir: &Path, pak_path: &Path, backup_dir: Option<&Path>) -> Result<(), String> {
-    println!("Loading Bink audio pack {}...", pak_path.display());
-    let pak = fs::read(pak_path).map_err(|e| format!("Read {}: {}", pak_path.display(), e))?;
+fn patch_bink_dir<F>(
+    bink_dir: &Path,
+    pak_path: &Path,
+    backup_dir: Option<&Path>,
+    progress_start: u32,
+    progress_end: u32,
+    on_progress: &F,
+) -> Result<usize, String>
+where
+    F: Fn(u32, &str),
+{
+    let pak = fs::read(pak_path).map_err(|e| format!("Чтение {}: {}", pak_path.display(), e))?;
     if pak.len() < 9 || &pak[0..5] != b"BSBK\x01" {
-        return Err("Invalid bink_audio.pak header".into());
+        return Err("Некорректный заголовок bink_audio.pak".into());
     }
     let count = read_u32_le(&pak, 5)? as usize;
 
-    // Map lowercase filename -> actual path in bink_dir
     let mut dir_map: HashMap<String, PathBuf> = HashMap::new();
     for entry in fs::read_dir(bink_dir)
-        .map_err(|e| format!("ReadDir {}: {}", bink_dir.display(), e))?
+        .map_err(|e| format!("Ошибка чтения папки {}: {}", bink_dir.display(), e))?
     {
         if let Ok(e) = entry {
             let p = e.path();
@@ -530,7 +540,7 @@ fn cmd_patch_bink(bink_dir: &Path, pak_path: &Path, backup_dir: Option<&Path>) -
     let mut off = 9usize;
     let mut patched = 0usize;
 
-    for _ in 0..count {
+    for idx in 0..count {
         let fn_len = read_u16_le(&pak, off)? as usize;
         off += 2;
         let fname = std::str::from_utf8(&pak[off..off + fn_len])
@@ -549,23 +559,24 @@ fn cmd_patch_bink(bink_dir: &Path, pak_path: &Path, backup_dir: Option<&Path>) -
             let psz = read_u32_le(&pak, off)? as usize;
             off += 4;
             if off + psz > pak.len() {
-                return Err("Truncated bink_audio.pak".into());
+                return Err("Повреждённый файл bink_audio.pak".into());
             }
             packets.push(&pak[off..off + psz]);
             off += psz;
         }
 
+        let pct = progress_start + ((idx as u32) * (progress_end - progress_start)) / (count.max(1) as u32);
         let target = match dir_map.get(&fname.to_lowercase()) {
             Some(p) => p,
             None => {
-                println!("  SKIP {} (not found in game)", fname);
+                on_progress(pct, &format!("Видео {} не найдено — пропуск", fname));
                 continue;
             }
         };
 
-        let orig = fs::read(target).map_err(|e| format!("Read {}: {}", target.display(), e))?;
+        let orig = fs::read(target).map_err(|e| format!("Чтение {}: {}", target.display(), e))?;
         if orig.len() < 52 {
-            return Err(format!("{} too small", fname));
+            continue;
         }
         let magic = &orig[0..4];
         let orig_nframes = read_u32_le(&orig, 8)? as usize;
@@ -575,21 +586,18 @@ fn cmd_patch_bink(bink_dir: &Path, pak_path: &Path, backup_dir: Option<&Path>) -
         } else if &magic[0..3] == b"KB2" {
             48
         } else {
-            return Err(format!("{}: unsupported Bink magic {:?}", fname, magic));
+            continue;
         };
 
         if orig_nframes != nframes || naudio < 1 {
-            println!(
-                "  SKIP {} (frame/track mismatch: game={}x{}, pak={})",
-                fname, orig_nframes, naudio, nframes
-            );
+            on_progress(pct, &format!("Видео {} отличается по кадрам — пропуск", fname));
             continue;
         }
 
         let ft_off = hb + 12 * naudio;
         let data_start = ft_off + (nframes + 1) * 4;
         if data_start > orig.len() {
-            return Err(format!("{}: invalid frame table", fname));
+            continue;
         }
 
         let mut orig_offs = Vec::with_capacity(nframes + 1);
@@ -600,13 +608,12 @@ fn cmd_patch_bink(bink_dir: &Path, pak_path: &Path, backup_dir: Option<&Path>) -
             orig_offs.push((raw & !1) as usize);
         }
         if orig_offs[0] != data_start || orig_offs[nframes] != orig.len() {
-            return Err(format!("{}: frame table bounds mismatch", fname));
+            continue;
         }
 
         let mut out = Vec::with_capacity(orig.len() + 1024 * 1024);
         out.extend_from_slice(&orig[0..data_start]);
 
-        // Patch track[0] audio metadata in header
         out[hb..hb + 4].copy_from_slice(&max_in_mem_0.to_le_bytes());
         let sr_off = hb + 4 * naudio;
         out[sr_off..sr_off + 2].copy_from_slice(&sr_0.to_le_bytes());
@@ -624,14 +631,12 @@ fn cmd_patch_bink(bink_dir: &Path, pak_path: &Path, backup_dir: Option<&Path>) -
             let old_t0_sz = read_u32_le(&orig, orig_pos)? as usize;
             let rest_start = orig_pos + 4 + old_t0_sz;
             if rest_start > orig_end {
-                return Err(format!("{}: frame {} track 0 overflow", fname, i));
+                return Err(format!("Ошибка кадра {} в {}", i, fname));
             }
 
-            // Write new Russian track[0] packet
             let pkt = packets[i];
             out.extend_from_slice(&(pkt.len() as u32).to_le_bytes());
             out.extend_from_slice(pkt);
-            // Copy remaining audio tracks (1..naudio-1) + untouched video packet!
             out.extend_from_slice(&orig[rest_start..orig_end]);
 
             let flen = out.len() - f_start;
@@ -641,7 +646,6 @@ fn cmd_patch_bink(bink_dir: &Path, pak_path: &Path, backup_dir: Option<&Path>) -
         }
         new_offs.push((out.len() as u32) | keyframes[nframes]);
 
-        // Write updated file_size, largest_frame_size, and frame offset table
         let new_file_sz = (out.len() - 8) as u32;
         out[4..8].copy_from_slice(&new_file_sz.to_le_bytes());
         out[12..16].copy_from_slice(&(largest_frame as u32).to_le_bytes());
@@ -650,38 +654,230 @@ fn cmd_patch_bink(bink_dir: &Path, pak_path: &Path, backup_dir: Option<&Path>) -
         }
 
         if let Some(bdir) = backup_dir {
-            fs::create_dir_all(bdir).map_err(|e| format!("Mkdir {}: {}", bdir.display(), e))?;
-            let dst = bdir.join(target.file_name().unwrap());
-            if !dst.exists() {
-                fs::copy(target, &dst).map_err(|e| format!("Backup {}: {}", dst.display(), e))?;
-            }
+            backup_file_if_missing(target, &bdir.join(target.file_name().unwrap()))?;
         }
 
         atomic_write(target, &out)?;
         patched += 1;
-        println!("  OK {:40} ({} frames, track 0 patched)", fname, nframes);
+        on_progress(pct, &format!("Видео: {} (озвучено)", fname));
     }
 
-    println!("Done patching {} Bink videos.", patched);
+    Ok(patched)
+}
+
+pub fn run_install<F>(opts: &InstallOptions, on_progress: F) -> Result<(), String>
+where
+    F: Fn(u32, &str),
+{
+    let game_pc = opts.game_dir.join("ContentBaked").join("pc");
+    if !game_pc.exists() {
+        return Err(format!(
+            "В указанной папке не найдена директория ContentBaked\\pc:\n{}",
+            opts.game_dir.display()
+        ));
+    }
+
+    let bak_root = opts.game_dir.join(BACKUP_REL);
+    let bak_pc = bak_root.join("ContentBaked").join("pc");
+
+    // 1. Text & UI (0..25%)
+    if opts.install_text {
+        let src_pc = opts.data_dir.join("text").join("ContentBaked").join("pc");
+        if !src_pc.exists() {
+            return Err(format!(
+                "Не найдена папка с файлами перевода текста:\n{}",
+                src_pc.display()
+            ));
+        }
+
+        on_progress(2, "Установка перевода текста (Localizedint.lbf)...");
+        let dst_lbf = game_pc.join("Localizedint.lbf");
+        if opts.create_backup {
+            backup_file_if_missing(&dst_lbf, &bak_pc.join("Localizedint.lbf"))?;
+        }
+        fs::copy(src_pc.join("Localizedint.lbf"), &dst_lbf)
+            .map_err(|e| format!("Ошибка копирования Localizedint.lbf: {}", e))?;
+
+        let src_fm = src_pc.join("FlashMovies");
+        let dst_fm = game_pc.join("FlashMovies");
+        let bak_fm = bak_pc.join("FlashMovies");
+
+        for (idx, swf) in TEXT_SWFS.iter().enumerate() {
+            let pct = 5 + ((idx as u32) * 20) / (TEXT_SWFS.len() as u32);
+            on_progress(pct, &format!("Интерфейс: {}", swf));
+
+            let dst_swf = dst_fm.join(swf);
+            if opts.create_backup {
+                backup_file_if_missing(&dst_swf, &bak_fm.join(swf))?;
+            }
+            fs::copy(src_fm.join(swf), &dst_swf)
+                .map_err(|e| format!("Ошибка копирования {}: {}", swf, e))?;
+
+            // Remove incompatible .swf.gsc cache (fixes 0x0081049d crash on save load)
+            let gsc_name = format!("{}.gsc", swf);
+            let dst_gsc = dst_fm.join(&gsc_name);
+            if dst_gsc.exists() {
+                if opts.create_backup {
+                    backup_file_if_missing(&dst_gsc, &bak_fm.join(&gsc_name))?;
+                }
+                fs::remove_file(&dst_gsc)
+                    .map_err(|e| format!("Ошибка удаления кэша {}: {}", gsc_name, e))?;
+            }
+        }
+        on_progress(25, "Перевод текста и интерфейса установлен (кэши .swf.gsc очищены).");
+    }
+
+    // 2. Voice & Videos (25..100%)
+    if opts.install_voice {
+        let src_voice = opts.data_dir.join("voice");
+        let src_sw = src_voice
+            .join("ContentBaked")
+            .join("pc")
+            .join("Sounds_Windows");
+        let voices_pak = src_voice.join("voices.pak");
+        let bink_pak = src_voice.join("bink_audio.pak");
+
+        if !src_sw.exists() || !voices_pak.exists() {
+            return Err(format!(
+                "Не найдены файлы озвучки в:\n{}",
+                src_voice.display()
+            ));
+        }
+
+        let dst_sw = game_pc.join("Sounds_Windows");
+        let bak_sw = bak_pc.join("Sounds_Windows");
+
+        for (idx, fsb) in FSB_NAMES.iter().enumerate() {
+            let pct = 26 + ((idx as u32) * 24) / (FSB_NAMES.len() as u32);
+            on_progress(pct, &format!("Копирование озвучки: {}", fsb));
+            let dst_file = dst_sw.join(fsb);
+            if opts.create_backup {
+                backup_file_if_missing(&dst_file, &bak_sw.join(fsb))?;
+            }
+            fs::copy(src_sw.join(fsb), &dst_file)
+                .map_err(|e| format!("Ошибка копирования {}: {}", fsb, e))?;
+        }
+
+        on_progress(52, "Загрузка архива реплик (voices.pak)...");
+        let voices = load_voices_pak(&voices_pak)?;
+
+        let maps_dir = game_pc.join("Maps");
+        let bak_maps = bak_pc.join("Maps");
+        let mut map_files: Vec<PathBuf> = fs::read_dir(&maps_dir)
+            .map_err(|e| format!("Ошибка чтения папки Maps: {}", e))?
+            .filter_map(|e| e.ok())
+            .map(|e| e.path())
+            .filter(|p| {
+                p.is_file()
+                    && p.file_name()
+                        .and_then(|n| n.to_str())
+                        .map(|s| s.to_lowercase().ends_with("_int.bsm"))
+                        .unwrap_or(false)
+            })
+            .collect();
+        map_files.sort();
+
+        if map_files.is_empty() {
+            return Err(format!("В папке {} не найдено файлов *_int.bsm", maps_dir.display()));
+        }
+
+        let mut total_rep = 0usize;
+        for (idx, mp) in map_files.iter().enumerate() {
+            let pct = 55 + ((idx as u32) * 30) / (map_files.len() as u32);
+            let fname = mp.file_name().unwrap_or_default().to_string_lossy().to_string();
+            let (rep, tot) = patch_one_bsm(
+                mp,
+                &voices,
+                if opts.create_backup {
+                    Some(bak_maps.as_path())
+                } else {
+                    None
+                },
+            )?;
+            total_rep += rep;
+            on_progress(pct, &format!("Карта {}: {}/{} реплик", fname, rep, tot));
+        }
+        on_progress(
+            85,
+            &format!(
+                "Карты озвучены ({} файлов, {} реплик проверено).",
+                map_files.len(),
+                total_rep
+            ),
+        );
+
+        let bink_dir = game_pc.join("BinkMovies");
+        if bink_pak.exists() && bink_dir.exists() {
+            let bak_bink = bak_pc.join("BinkMovies");
+            let patched_vids = patch_bink_dir(
+                &bink_dir,
+                &bink_pak,
+                if opts.create_backup {
+                    Some(bak_bink.as_path())
+                } else {
+                    None
+                },
+                86,
+                99,
+                &on_progress,
+            )?;
+            on_progress(99, &format!("Видеоролики пропатчены ({} шт.).", patched_vids));
+        }
+    }
+
+    on_progress(100, "Установка успешно завершена!");
     Ok(())
 }
 
-fn main() {
-    let args: Vec<String> = env::args().collect();
-    if args.len() < 4 {
-        eprintln!("Usage:");
-        eprintln!("  bioshock_rus_patcher patch-bsm  <maps_dir> <voices.pak> [backup_dir]");
-        eprintln!("  bioshock_rus_patcher patch-bink <bink_dir> <bink_audio.pak> [backup_dir]");
-        std::process::exit(2);
+fn collect_files(root: &Path, rel: &Path, out: &mut Vec<PathBuf>) -> Result<(), String> {
+    let cur = root.join(rel);
+    for entry in fs::read_dir(&cur).map_err(|e| format!("Чтение {}: {}", cur.display(), e))? {
+        let e = entry.map_err(|e| e.to_string())?;
+        let p = e.path();
+        let next_rel = rel.join(e.file_name());
+        if p.is_dir() {
+            collect_files(root, &next_rel, out)?;
+        } else {
+            out.push(next_rel);
+        }
     }
-    let backup = args.get(4).map(|s| Path::new(s.as_str()));
-    let res = match args[1].as_str() {
-        "patch-bsm" => cmd_patch_bsm(Path::new(&args[2]), Path::new(&args[3]), backup),
-        "patch-bink" => cmd_patch_bink(Path::new(&args[2]), Path::new(&args[3]), backup),
-        other => Err(format!("Unknown command: {}", other)),
-    };
-    if let Err(e) = res {
-        let _ = io::stderr().write_all(format!("ERROR: {}\n", e).as_bytes());
-        std::process::exit(1);
+    Ok(())
+}
+
+pub fn run_uninstall<F>(game_dir: &Path, on_progress: F) -> Result<usize, String>
+where
+    F: Fn(u32, &str),
+{
+    let bak_root = game_dir.join(BACKUP_REL);
+    if !bak_root.exists() {
+        return Err(format!(
+            "Резервная копия не найдена ({}).\nЕсли при установке отключалось резервное копирование, восстановите оригинальные файлы через проверку целостности в Steam.",
+            bak_root.display()
+        ));
     }
+
+    let mut files = Vec::new();
+    collect_files(&bak_root, Path::new(""), &mut files)?;
+    let total = files.len().max(1);
+
+    for (idx, rel) in files.iter().enumerate() {
+        let pct = ((idx as u32) * 95) / (total as u32);
+        let src = bak_root.join(rel);
+        let dst = game_dir.join(rel);
+        if let Some(parent) = dst.parent() {
+            fs::create_dir_all(parent)
+                .map_err(|e| format!("Ошибка создания папки {}: {}", parent.display(), e))?;
+        }
+        fs::copy(&src, &dst)
+            .map_err(|e| format!("Ошибка восстановления {}: {}", rel.display(), e))?;
+        on_progress(pct, &format!("Восстановлен: {}", rel.display()));
+    }
+
+    let _ = fs::remove_dir_all(&bak_root);
+    let _ = fs::remove_dir(game_dir.join("Install_Rus_Legacy"));
+    on_progress(
+        100,
+        &format!("Откат завершён! Восстановлено файлов: {}.", files.len()),
+    );
+    Ok(files.len())
 }

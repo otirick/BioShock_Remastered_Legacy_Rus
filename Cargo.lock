@@ -3,5 +3,5 @@
 version = 4
 
 [[package]]
-name = "bioshock_rus_patcher"
+name = "bs1_rus_installer"
 version = "1.0.0"
