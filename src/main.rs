@@ -685,8 +685,8 @@ fn main() {
         ReleaseDC(0, screen_dc);
         let s = |v: i32| (v * dpi + 48) / 96;
 
-        let win_w = s(560);
-        let win_h = s(515);
+        let win_w = s(640);
+        let win_h = s(610);
         let scr_w = GetSystemMetrics(0);
         let scr_h = GetSystemMetrics(1);
         let win_x = (scr_w - win_w) / 2;
@@ -738,21 +738,21 @@ fn main() {
         };
 
         // Header
-        make_ctrl(0, "STATIC", "Русификатор для BioShock Remastered / Legacy Edition", SS_LEFT, 16, 12, 510, 22, 0, font_bold);
+        make_ctrl(0, "STATIC", "Русификатор для BioShock Remastered / Legacy Edition", SS_LEFT, 16, 12, 592, 22, 0, font_bold);
 
         // Game directory
-        make_ctrl(0, "STATIC", "Папка с игрой:", SS_LEFT, 16, 42, 120, 18, 0, font_norm);
+        make_ctrl(0, "STATIC", "Папка с игрой:", SS_LEFT, 16, 42, 140, 18, 0, font_norm);
         let default_dir = steam::find_game_dir()
             .map(|p| p.to_string_lossy().to_string())
             .unwrap_or_else(|| r"C:\Program Files (x86)\Steam\steamapps\common\BioShock Remastered".to_string());
-        make_ctrl(WS_EX_CLIENTEDGE, "EDIT", &default_dir, ES_LEFT | ES_AUTOHSCROLL | WS_TABSTOP, 16, 62, 420, 24, ID_EDIT_PATH, font_norm);
-        make_ctrl(0, "BUTTON", "Обзор...", BS_PUSHBUTTON | WS_TABSTOP, 444, 61, 84, 26, ID_BTN_BROWSE, font_norm);
+        make_ctrl(WS_EX_CLIENTEDGE, "EDIT", &default_dir, ES_LEFT | ES_AUTOHSCROLL | WS_TABSTOP, 16, 62, 496, 24, ID_EDIT_PATH, font_norm);
+        make_ctrl(0, "BUTTON", "Обзор...", BS_PUSHBUTTON | WS_TABSTOP, 520, 61, 88, 26, ID_BTN_BROWSE, font_norm);
 
         // Components Group
-        make_ctrl(0, "BUTTON", "Компоненты установки", BS_GROUPBOX | WS_GROUP, 16, 98, 512, 98, 0, font_norm);
-        let chk_text = make_ctrl(0, "BUTTON", "Перевод текста и интерфейса", BS_AUTOCHECKBOX | WS_TABSTOP, 30, 120, 480, 20, ID_CHK_TEXT, font_norm);
-        let chk_voice = make_ctrl(0, "BUTTON", "Русская озвучка и видеоролики", BS_AUTOCHECKBOX | WS_TABSTOP, 30, 144, 480, 20, ID_CHK_VOICE, font_norm);
-        let chk_bak = make_ctrl(0, "BUTTON", "Создать резервную копию (для полного отката)", BS_AUTOCHECKBOX | WS_TABSTOP, 30, 168, 480, 20, ID_CHK_BACKUP, font_norm);
+        make_ctrl(0, "BUTTON", "Компоненты установки", BS_GROUPBOX | WS_GROUP, 16, 98, 592, 98, 0, font_norm);
+        let chk_text = make_ctrl(0, "BUTTON", "Перевод текста и интерфейса", BS_AUTOCHECKBOX | WS_TABSTOP, 30, 120, 560, 20, ID_CHK_TEXT, font_norm);
+        let chk_voice = make_ctrl(0, "BUTTON", "Русская озвучка и видеоролики", BS_AUTOCHECKBOX | WS_TABSTOP, 30, 144, 560, 20, ID_CHK_VOICE, font_norm);
+        let chk_bak = make_ctrl(0, "BUTTON", "Создать резервную копию (для полного отката)", BS_AUTOCHECKBOX | WS_TABSTOP, 30, 168, 560, 20, ID_CHK_BACKUP, font_norm);
 
         if has_text {
             SendMessageW(chk_text, BM_SETCHECK, BST_CHECKED, 0);
@@ -766,12 +766,23 @@ fn main() {
         }
         SendMessageW(chk_bak, BM_SETCHECK, BST_CHECKED, 0);
 
-        // Credits Group
-        make_ctrl(0, "BUTTON", "Авторы и информация", BS_GROUPBOX, 16, 206, 512, 114, 0, font_norm);
+        // Credits & Info Group (expanded)
+        make_ctrl(0, "BUTTON", "Авторы и информация", BS_GROUPBOX, 16, 206, 592, 206, 0, font_norm);
         let credits = concat!(
-            "• Текст и интерфейс (v1.35): ZoG Forum Team (zoneofgames.ru) — LinkOFF, makc_ar, StiGMaT, alexxx744 (на базе перевода 1С).\r\n",
-            "• Озвучка и ролики: официальная русская озвучка 1С (2007), адаптация — Siberian GRemlin (Siberian-Studio.RU).\r\n",
-            "• Совместимость с Legacy Edition (2026): автоочистка конфликтующих кэшей .swf.gsc и корректный патчинг карт *_int.bsm и роликов *.bik."
+            "ПЕРЕВОД ТЕКСТА И ИНТЕРФЕЙСА (версия 1.35):\r\n",
+            "  • Команда: ZoG Forum Team (SerGEAnt's Zone of Games — zoneofgames.ru)\r\n",
+            "  • Авторы адаптации: LinkOFF, makc_ar, StiGMaT, alexxx744 (на базе перевода 1С)\r\n",
+            "\r\n",
+            "РУССКАЯ ОЗВУЧКА И ВИДЕОРОЛИКИ:\r\n",
+            "  • Оригинальный дубляж: 1С (2007)\r\n",
+            "  • Техническая адаптация под BioShock Remastered: Siberian GRemlin (Siberian-Studio.RU)\r\n",
+            "\r\n",
+            "ИСПРАВЛЕНИЯ ДЛЯ BIOSHOCK: LEGACY EDITION (2026):\r\n",
+            "  • Автоочистка 14 несовместимых кэшей .swf.gsc (устраняет вылет 0x0081049d при загрузке сохранений и меню).\r\n",
+            "  • Нативный патчер карт Maps\\*_int.bsm с поддержкой 18- и 28-байтных заголовков USound (устраняет вылет 0x0043a4a8).\r\n",
+            "  • Патчинг только русской дорожки (track 0) в роликах BinkMovies\\*.bik без перезаписи видеопотока.\r\n",
+            "\r\n",
+            "СОВЕТ: устанавливайте на чистые файлы игры (если ранее стоял старый русификатор, сначала выполните проверку целостности в Steam). Для возврата оригинала используйте кнопку «Удалить (откат)»."
         );
         make_ctrl(
             WS_EX_CLIENTEDGE,
@@ -780,14 +791,14 @@ fn main() {
             ES_LEFT | ES_MULTILINE | ES_READONLY | WS_VSCROLL,
             28,
             226,
-            488,
-            84,
+            568,
+            174,
             ID_EDIT_CREDITS,
             font_norm,
         );
 
         // Progress + Log
-        let pb = make_ctrl(0, "msctls_progress32", "", 0, 16, 330, 512, 18, ID_PROGRESS, font_norm);
+        let pb = make_ctrl(0, "msctls_progress32", "", 0, 16, 422, 592, 18, ID_PROGRESS, font_norm);
         SendMessageW(pb, PBM_SETRANGE32, 0, 100);
 
         let init_log = if !has_text && !has_voice {
@@ -801,16 +812,16 @@ fn main() {
             &init_log,
             ES_LEFT | ES_MULTILINE | ES_AUTOVSCROLL | ES_READONLY | WS_VSCROLL,
             16,
-            356,
-            512,
+            448,
+            592,
             72,
             ID_EDIT_LOG,
             font_norm,
         );
 
         // Action Buttons
-        make_ctrl(0, "BUTTON", "Установить", BS_DEFPUSHBUTTON | WS_TABSTOP, 276, 438, 122, 30, ID_BTN_INSTALL, font_norm);
-        make_ctrl(0, "BUTTON", "Удалить (откат)", BS_PUSHBUTTON | WS_TABSTOP, 406, 438, 122, 30, ID_BTN_UNINSTALL, font_norm);
+        make_ctrl(0, "BUTTON", "Установить", BS_DEFPUSHBUTTON | WS_TABSTOP, 352, 530, 124, 30, ID_BTN_INSTALL, font_norm);
+        make_ctrl(0, "BUTTON", "Удалить (откат)", BS_PUSHBUTTON | WS_TABSTOP, 484, 530, 124, 30, ID_BTN_UNINSTALL, font_norm);
 
         ShowWindow(hwnd, SW_SHOW);
         UpdateWindow(hwnd);
