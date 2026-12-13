@@ -13,8 +13,6 @@ pub const TEXT_SWFS: &[&str] = &[
     "hacking.swf",
     "hackingPC.swf",
     "HUDPC.swf",
-    "maps.swf",
-    "pausePC.swf",
     "PlasmidEquipStation.swf",
     "PlasmiNow.swf",
     "PlasmiNowPC.swf",
@@ -39,6 +37,7 @@ pub struct InstallOptions {
     pub game_dir: PathBuf,
     pub data_dir: PathBuf,
     pub install_text: bool,
+    pub install_lore_ru: bool,
     pub install_voice: bool,
     pub create_backup: bool,
 }
@@ -690,12 +689,26 @@ where
             ));
         }
 
-        on_progress(2, "Установка перевода текста (Localizedint.lbf)...");
+        let lore_lbf = src_pc.join("Localizedint_lore_ru.lbf");
+        let use_lore_ru = opts.install_lore_ru && lore_lbf.is_file();
+        let src_lbf = if use_lore_ru {
+            lore_lbf
+        } else {
+            src_pc.join("Localizedint.lbf")
+        };
+        on_progress(
+            2,
+            if use_lore_ru {
+                "Установка перевода текста + новых дневников и газет (Localizedint.lbf)..."
+            } else {
+                "Установка перевода текста (Localizedint.lbf, новые дневники на англ.)..."
+            },
+        );
         let dst_lbf = game_pc.join("Localizedint.lbf");
         if opts.create_backup {
             backup_file_if_missing(&dst_lbf, &bak_pc.join("Localizedint.lbf"))?;
         }
-        fs::copy(src_pc.join("Localizedint.lbf"), &dst_lbf)
+        fs::copy(&src_lbf, &dst_lbf)
             .map_err(|e| format!("Ошибка копирования Localizedint.lbf: {}", e))?;
 
         let src_fm = src_pc.join("FlashMovies");
