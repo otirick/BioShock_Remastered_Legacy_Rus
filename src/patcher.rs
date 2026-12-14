@@ -33,11 +33,25 @@ pub const FSB_NAMES: &[&str] = &[
     "streams_aivo_audio.fsb",
 ];
 
+pub const DC_SRT_NAMES: &[&str] = &[
+    "DC_1-Welcome_INT.srt",
+    "DC_1-Medical_INT.srt",
+    "DC_2-Fisheries_INT.srt",
+    "DC_3-Market_INT.srt",
+    "DC_4-Recreation_INT.srt",
+    "DC_5-Hephaestus_INT.srt",
+    "DC_5-Ryan_INT.srt",
+    "DC_6-Slums_INT.srt",
+    "DC_7-Gauntlet_INT.srt",
+    "DC_7-Science_INT.srt",
+];
+
 pub struct InstallOptions {
     pub game_dir: PathBuf,
     pub data_dir: PathBuf,
     pub install_text: bool,
     pub install_lore_ru: bool,
+    pub install_dc_ru: bool,
     pub install_voice: bool,
     pub create_backup: bool,
 }
@@ -737,7 +751,35 @@ where
                     .map_err(|e| format!("Ошибка удаления кэша {}: {}", gsc_name, e))?;
             }
         }
-        on_progress(25, "Перевод текста и интерфейса установлен (кэши .swf.gsc очищены).");
+        on_progress(22, "Перевод текста и интерфейса установлен (кэши .swf.gsc очищены).");
+
+        if opts.install_dc_ru {
+            let src_bink = src_pc.join("BinkMovies");
+            let dst_bink = game_pc.join("BinkMovies");
+            let bak_bink = bak_pc.join("BinkMovies");
+            if src_bink.is_dir() && dst_bink.is_dir() {
+                let mut dc_count = 0usize;
+                for srt in DC_SRT_NAMES {
+                    let s = src_bink.join(srt);
+                    let d = dst_bink.join(srt);
+                    if s.is_file() && d.is_file() {
+                        if opts.create_backup {
+                            backup_file_if_missing(&d, &bak_bink.join(srt))?;
+                        }
+                        fs::copy(&s, &d)
+                            .map_err(|e| format!("Ошибка копирования {}: {}", srt, e))?;
+                        dc_count += 1;
+                    }
+                }
+                on_progress(
+                    25,
+                    &format!(
+                        "Субтитры комментариев разработчиков установлены ({} эп.).",
+                        dc_count
+                    ),
+                );
+            }
+        }
     }
 
     // 2. Voice & Videos (25..100%)
